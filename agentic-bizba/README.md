@@ -80,7 +80,7 @@ Use `confirm=lambda args: ("delete"|"overwrite"|"bulk"|"external", "message")` f
 
 * Web tools (`web_search`, `open_url`, `extract_webpage_text`, `summarize_webpage`) are **off by default**; enable them under Tool permissions.
 * To allow extra apps, add `"custom_apps": {"obsidian": "C:/Path/Obsidian.exe"}` to `settings.json`.
-* Default model: `llama-3.3-70b-versatile`; the field is editable because Groq model names change.
+* Default Groq free-tier model: `openai/gpt-oss-20b`. The app migrates retired Llama model selections to this model; change it under Settings if you prefer another active model.
 
 ## Tests & packaging
 

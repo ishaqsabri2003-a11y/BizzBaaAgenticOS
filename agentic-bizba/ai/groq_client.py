@@ -8,9 +8,16 @@ from dataclasses import dataclass, field
 
 from ai.response_handler import AIError, parse_arguments
 from ai.token_manager import TokenManager
+from config.settings import DEFAULT_GROQ_MODEL, RETIRED_GROQ_MODELS
+
 
 log = logging.getLogger(__name__)
 MAX_RETRIES = 2
+FALLBACK_MODEL = DEFAULT_GROQ_MODEL
+
+
+def _usable_model(model: str) -> str:
+    return DEFAULT_GROQ_MODEL if model in RETIRED_GROQ_MODELS else model
 
 
 @dataclass
@@ -71,10 +78,11 @@ class GroqClient:
              temperature: float = 0.2) -> LLMResponse:
         client = self._get_client()
         import groq
-        kwargs = dict(model=self.settings.groq_model, messages=messages,
+        kwargs = dict(model=_usable_model(self.settings.groq_model), messages=messages,
                       max_tokens=max_tokens or self.settings.max_output_tokens, temperature=temperature)
         if tools:
             kwargs.update(tools=tools, tool_choice="auto")
+        fallback_attempted = False
         for attempt in range(MAX_RETRIES + 1):
             try:
                 resp = client.chat.completions.create(**kwargs)
@@ -97,6 +105,17 @@ class GroqClient:
                     kwargs["temperature"] = 0  # malformed tool call: one deterministic retry
                     continue
                 raise AIError("Groq couldn't process that request (the model may be unavailable or the request too large).") from e
+            except groq.NotFoundError as e:
+                if not fallback_attempted and kwargs["model"] != FALLBACK_MODEL and attempt < MAX_RETRIES:
+                    log.warning("Groq model %s returned 404; retrying with supported fallback %s.",
+                                kwargs["model"], FALLBACK_MODEL)
+                    kwargs["model"] = FALLBACK_MODEL
+                    fallback_attempted = True
+                    continue
+                raise AIError(
+                    f"Groq returned 404 for model '{kwargs['model']}'. This model may be retired or unavailable "
+                    "to your account. Select a currently available model in Settings and check Groq model permissions."
+                ) from e
             except groq.APIStatusError as e:
                 if e.status_code >= 500 and attempt < MAX_RETRIES:
                     time.sleep(1.5 * (attempt + 1))

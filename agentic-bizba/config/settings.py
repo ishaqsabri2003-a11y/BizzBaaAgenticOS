@@ -25,7 +25,14 @@ load_dotenv(ENV_FILE)  # per-user .env (fallback key storage)
 # Tools that reach the internet stay off until the user switches them on.
 DEFAULT_DISABLED_TOOLS = {"web_search", "open_url", "extract_webpage_text", "summarize_webpage"}
 
-GROQ_MODELS = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+GROQ_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
+RETIRED_GROQ_MODELS = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant"}
+
+
+# Model IDs retired for free and developer-tier API usage.
+def _migrate_groq_model(model: str) -> str:
+    return DEFAULT_GROQ_MODEL if model in RETIRED_GROQ_MODELS else model
 
 
 def _default_dirs() -> list[str]:
@@ -35,7 +42,7 @@ def _default_dirs() -> list[str]:
 
 @dataclass
 class Settings:
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = DEFAULT_GROQ_MODEL
     max_output_tokens: int = 800
     max_input_tokens: int = 3500      # budget for system + tools + history + request
     max_history: int = 8              # messages of history sent to the model
@@ -59,11 +66,15 @@ class Settings:
             for k, v in data.items():
                 if k in known:
                     setattr(s, k, v)
+            s.groq_model = _migrate_groq_model(s.groq_model)
         except FileNotFoundError:
             pass
         except Exception as exc:  # corrupt file: fall back to defaults
             log.warning("Could not read settings: %s", exc)
         return s
+
+    def __post_init__(self):
+        self.groq_model = _migrate_groq_model(self.groq_model)
 
     def save(self) -> None:
         APP_DIR.mkdir(parents=True, exist_ok=True)
