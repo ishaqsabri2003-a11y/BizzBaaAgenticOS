@@ -19,7 +19,7 @@ def main():
     app.setStyleSheet(theme_mgr.get_stylesheet())
     event_bus.theme_changed.connect(app.setStyleSheet)
 
-    shell = BizBaaShell(auth, vfs, theme_mgr)
+    shell = BizBaaShell(auth, vfs, db, theme_mgr)
     shell.show()
     sys.exit(app.exec())
 

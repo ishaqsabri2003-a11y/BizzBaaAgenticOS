@@ -1,96 +1,62 @@
 class ThemeManager:
     DARK_QSS = """
     QWidget {
-        font-family: 'Segoe UI', 'Inter', sans-serif;
-        color: #F8FAFC;
+        background-color: #12161F;
+        color: #E2E8F0;
+        font-family: 'Segoe UI', sans-serif;
         font-size: 13px;
     }
-    #DesktopCanvas {
-        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-            stop:0 #0F172A, stop:0.5 #1E1B4B, stop:1 #090D16);
-    }
-    #TopBar, #DynamicBar, #FloatingDock, #ControlCenter, #NotificationShade {
-        background-color: rgba(15, 23, 42, 0.78);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        border-radius: 14px;
-    }
-    #AppWindow {
-        background-color: rgba(15, 23, 42, 0.92);
-        border: 1px solid rgba(148, 163, 184, 0.28);
-        border-radius: 12px;
-    }
-    #WindowTitleBar {
-        background-color: rgba(30, 41, 59, 0.85);
-        border-top-left-radius: 12px;
-        border-top-right-radius: 12px;
-        padding: 4px 10px;
-    }
+    #DesktopCanvas { background-color: #0D1117; }
+    #Panel { background-color: #161B22; border: 1px solid #30363D; border-radius: 8px; }
+    #AppWindow { background-color: #161B22; border: 1px solid #3B82F6; border-radius: 8px; }
+    #TitleBar { background-color: #21262D; border-top-left-radius: 8px; border-top-right-radius: 8px; }
     QPushButton {
-        background-color: rgba(51, 65, 85, 0.7);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        border-radius: 8px;
-        padding: 6px 12px;
+        background-color: #21262D;
+        border: 1px solid #30363D;
+        border-radius: 6px;
+        padding: 5px 10px;
     }
-    QPushButton:hover {
-        background-color: rgba(59, 130, 246, 0.65);
-    }
+    QPushButton:hover { background-color: #2563EB; color: white; }
     QLineEdit, QTextEdit, QListWidget, QTableWidget, QComboBox {
-        background-color: rgba(15, 23, 42, 0.85);
-        border: 1px solid rgba(148, 163, 184, 0.25);
-        border-radius: 8px;
-        padding: 5px;
+        background-color: #0D1117;
+        border: 1px solid #30363D;
+        border-radius: 6px;
+        padding: 4px;
     }
     """
 
     LIGHT_QSS = """
     QWidget {
-        font-family: 'Segoe UI', 'Inter', sans-serif;
+        background-color: #F8FAFC;
         color: #0F172A;
+        font-family: 'Segoe UI', sans-serif;
         font-size: 13px;
     }
-    #DesktopCanvas {
-        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-            stop:0 #DBEAFE, stop:0.5 #E0E7FF, stop:1 #F1F5F9);
-    }
-    #TopBar, #DynamicBar, #FloatingDock, #ControlCenter, #NotificationShade {
-        background-color: rgba(255, 255, 255, 0.80);
-        border: 1px solid rgba(15, 23, 42, 0.12);
-        border-radius: 14px;
-    }
-    #AppWindow {
-        background-color: rgba(255, 255, 255, 0.94);
-        border: 1px solid rgba(15, 23, 42, 0.18);
-        border-radius: 12px;
-    }
-    #WindowTitleBar {
-        background-color: rgba(241, 245, 249, 0.95);
-        border-top-left-radius: 12px;
-        border-top-right-radius: 12px;
-        padding: 4px 10px;
-    }
+    #DesktopCanvas { background-color: #E2E8F0; }
+    #Panel { background-color: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 8px; }
+    #AppWindow { background-color: #FFFFFF; border: 1px solid #2563EB; border-radius: 8px; }
+    #TitleBar { background-color: #F1F5F9; border-top-left-radius: 8px; border-top-right-radius: 8px; }
     QPushButton {
-        background-color: rgba(226, 232, 240, 0.85);
-        border: 1px solid rgba(15, 23, 42, 0.1);
-        border-radius: 8px;
-        padding: 6px 12px;
+        background-color: #F1F5F9;
+        border: 1px solid #CBD5E1;
+        border-radius: 6px;
+        padding: 5px 10px;
     }
-    QPushButton:hover {
-        background-color: rgba(59, 130, 246, 0.25);
-    }
+    QPushButton:hover { background-color: #2563EB; color: white; }
     QLineEdit, QTextEdit, QListWidget, QTableWidget, QComboBox {
-        background-color: rgba(255, 255, 255, 0.9);
-        border: 1px solid rgba(15, 23, 42, 0.2);
-        border-radius: 8px;
-        padding: 5px;
+        background-color: #FFFFFF;
+        border: 1px solid #CBD5E1;
+        border-radius: 6px;
+        padding: 4px;
     }
     """
 
     def __init__(self):
-        self.current = "dark"
+        self.mode = "dark"
 
     def toggle(self) -> str:
-        self.current = "light" if self.current == "dark" else "dark"
+        self.mode = "light" if self.mode == "dark" else "dark"
         return self.get_stylesheet()
 
     def get_stylesheet(self) -> str:
-        return self.DARK_QSS if self.current == "dark" else self.LIGHT_QSS
+        return self.DARK_QSS if self.mode == "dark" else self.LIGHT_QSS

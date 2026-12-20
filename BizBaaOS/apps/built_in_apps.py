@@ -1,142 +1,119 @@
+import math
 import psutil
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
     QTextEdit, QListWidget, QTabWidget, QTableWidget, QTableWidgetItem,
-    QComboBox, QInputDialog, QMessageBox
+    QComboBox, QInputDialog
 )
 from os_engine.algorithms import OSSimulationEngine, SimProcess, VirtualFileSystem
+from database.database import DatabaseManager
 from core.event_manager import event_bus
 
 
 class BizBaaTracker(QWidget):
-    """Virtual File Manager inspired by Explorer, Finder & Haiku Tracker."""
     def __init__(self, vfs: VirtualFileSystem, username: str):
         super().__init__()
-        self.vfs = vfs
-        self.username = username
-        self.cwd = "/home/Documents"
+        self.vfs, self.username, self.cwd = vfs, username, "/home/Documents"
+        lay = QVBoxLayout(self)
 
-        layout = QVBoxLayout(self)
-        nav = QHBoxLayout()
-        self.path_bar = QLineEdit(self.cwd)
-        self.path_bar.setReadOnly(True)
-        btn_up = QPushButton("↑ Up")
-        btn_new_file = QPushButton("+ File")
-        btn_new_dir = QPushButton("+ Folder")
-        btn_del = QPushButton("Delete")
+        top = QHBoxLayout()
+        self.path_box = QLineEdit(self.cwd)
+        self.path_box.setReadOnly(True)
+        for lbl, fn in [("Up", self.up), ("+ File", self.new_file), ("+ Folder", self.new_dir), ("Delete", self.delete)]:
+            b = QPushButton(lbl)
+            b.clicked.connect(fn)
+            top.addWidget(b)
+        top.addWidget(self.path_box)
+        lay.addLayout(top)
 
-        btn_up.clicked.connect(self.go_up)
-        btn_new_file.clicked.connect(self.create_file)
-        btn_new_dir.clicked.connect(self.create_folder)
-        btn_del.clicked.connect(self.delete_selected)
-
-        for w in [btn_up, self.path_bar, btn_new_file, btn_new_dir, btn_del]:
-            nav.addWidget(w)
-        layout.addLayout(nav)
-
-        split = QHBoxLayout()
-        self.file_list = QListWidget()
+        body = QHBoxLayout()
+        self.list_w = QListWidget()
         self.preview = QTextEdit()
-        self.preview.setPlaceholderText("Select a file to preview contents...")
-        self.file_list.itemClicked.connect(self.on_select)
-        self.file_list.itemDoubleClicked.connect(self.on_open)
-        split.addWidget(self.file_list, 2)
-        split.addWidget(self.preview, 3)
-        layout.addLayout(split)
+        self.preview.setPlaceholderText("Select a file to view...")
+        self.list_w.itemClicked.connect(self.select_item)
+        self.list_w.itemDoubleClicked.connect(self.open_item)
+        body.addWidget(self.list_w, 2)
+        body.addWidget(self.preview, 3)
+        lay.addLayout(body)
         self.refresh()
 
     def refresh(self):
-        self.path_bar.setText(self.cwd)
-        self.file_list.clear()
-        self.entries = self.vfs.list_dir(self.cwd)
-        for item in self.entries:
-            icon = "📁" if item["is_dir"] else "📄"
-            self.file_list.addItem(f"{icon} {item['name']}   [{item['permissions']}]")
+        self.path_box.setText(self.cwd)
+        self.list_w.clear()
+        self.items = self.vfs.list_dir(self.cwd)
+        for it in self.items:
+            tag = "[DIR]" if it["is_dir"] else "[FILE]"
+            self.list_w.addItem(f"{tag} {it['name']} ({it['permissions']})")
 
-    def go_up(self):
+    def up(self):
         if self.cwd != "/":
-            parts = self.cwd.rstrip("/").split("/")[:-1]
-            self.cwd = "/".join(parts) or "/"
+            self.cwd = "/".join(self.cwd.rstrip("/").split("/")[:-1]) or "/"
             self.refresh()
 
-    def on_select(self):
-        idx = self.file_list.currentRow()
-        if 0 <= idx < len(self.entries):
-            entry = self.entries[idx]
-            self.preview.setPlainText(
-                f"[Directory: {entry['path']}]" if entry["is_dir"] else entry["content"]
-            )
+    def select_item(self):
+        i = self.list_w.currentRow()
+        if 0 <= i < len(self.items):
+            self.preview.setPlainText(self.items[i]["content"] or "(Folder)")
 
-    def on_open(self):
-        idx = self.file_list.currentRow()
-        if 0 <= idx < len(self.entries) and self.entries[idx]["is_dir"]:
-            self.cwd = self.entries[idx]["path"]
+    def open_item(self):
+        i = self.list_w.currentRow()
+        if 0 <= i < len(self.items) and self.items[i]["is_dir"]:
+            self.cwd = self.items[i]["path"]
             self.refresh()
 
-    def create_file(self):
-        name, ok = QInputDialog.getText(self, "New File", "Filename:")
+    def new_file(self):
+        name, ok = QInputDialog.getText(self, "New File", "File name:")
         if ok and name:
-            content, _ = QInputDialog.getMultiLineText(self, "File Content", "Content:")
-            path = f"{self.cwd.rstrip('/')}/{name}"
-            self.vfs.create_node(path, False, self.username, content)
-            event_bus.dynamic_activity.emit("💾", f"Created {name}")
+            txt, _ = QInputDialog.getMultiLineText(self, "Content", "Text:")
+            self.vfs.create_node(f"{self.cwd.rstrip('/')}/{name}", False, self.username, txt)
+            event_bus.notification_pushed.emit("Tracker", f"Created file {name}")
             self.refresh()
 
-    def create_folder(self):
+    def new_dir(self):
         name, ok = QInputDialog.getText(self, "New Folder", "Folder name:")
         if ok and name:
-            path = f"{self.cwd.rstrip('/')}/{name}"
-            self.vfs.create_node(path, True, self.username)
+            self.vfs.create_node(f"{self.cwd.rstrip('/')}/{name}", True, self.username)
             self.refresh()
 
-    def delete_selected(self):
-        idx = self.file_list.currentRow()
-        if 0 <= idx < len(self.entries):
-            self.vfs.delete_node(self.entries[idx]["path"])
+    def delete(self):
+        i = self.list_w.currentRow()
+        if 0 <= i < len(self.items):
+            self.vfs.delete_node(self.items[i]["path"])
             self.preview.clear()
             self.refresh()
 
 
 class BizBaaTerminal(QWidget):
-    """Allowlisted command-line terminal operating on BizBaa VFS & telemetry."""
     def __init__(self, vfs: VirtualFileSystem, username: str):
         super().__init__()
-        self.vfs = vfs
-        self.username = username
-        self.cwd = "/home/Documents"
+        self.vfs, self.username, self.cwd = vfs, username, "/home/Documents"
+        lay = QVBoxLayout(self)
+        self.out = QTextEdit("BizBaa Terminal — Type 'help' for allowlisted commands.\n")
+        self.out.setReadOnly(True)
+        self.inp = QLineEdit()
+        self.inp.setPlaceholderText("Enter command...")
+        self.inp.returnPressed.connect(self.exec_cmd)
+        lay.addWidget(self.out)
+        lay.addWidget(self.inp)
 
-        layout = QVBoxLayout(self)
-        self.output = QTextEdit()
-        self.output.setReadOnly(True)
-        self.output.setStyleSheet("font-family: 'Consolas', monospace; background: #090D16; color: #38BDF8;")
-        self.output.append("BizBaa OS Terminal v2.0 — Type 'help' for allowlisted commands.\n")
-
-        self.input_line = QLineEdit()
-        self.input_line.setPlaceholderText(f"{username}@bizbaa:{self.cwd}$ ")
-        self.input_line.returnPressed.connect(self.run_command)
-
-        layout.addWidget(self.output)
-        layout.addWidget(self.input_line)
-
-    def run_command(self):
-        raw = self.input_line.text().strip()
-        self.input_line.clear()
+    def exec_cmd(self):
+        raw = self.inp.text().strip()
+        self.inp.clear()
         if not raw:
             return
-        self.output.append(f"{self.username}@bizbaa:{self.cwd}$ {raw}")
+        self.out.append(f"{self.username}@bizbaa:{self.cwd}$ {raw}")
         parts = raw.split()
         cmd, args = parts[0], parts[1:]
 
         if cmd == "help":
-            self.output.append("Allowed: help, clear, ls, cd, pwd, mkdir, touch, system-info, memory-info, disk-info")
+            self.out.append("Commands: help, clear, ls, cd, pwd, mkdir, touch, system-info, memory-info, disk-info")
         elif cmd == "clear":
-            self.output.clear()
+            self.out.clear()
         elif cmd == "pwd":
-            self.output.append(self.cwd)
+            self.out.append(self.cwd)
         elif cmd == "ls":
-            items = self.vfs.list_dir(self.cwd)
-            self.output.append("  ".join(i["name"] + ("/" if i["is_dir"] else "") for i in items) or "(empty)")
+            self.out.append("  ".join(i["name"] for i in self.vfs.list_dir(self.cwd)) or "(empty)")
         elif cmd == "cd":
             if not args or args[0] == "/":
                 self.cwd = "/"
@@ -147,140 +124,209 @@ class BizBaaTerminal(QWidget):
                 if any(i["path"] == target and i["is_dir"] for i in self.vfs.list_dir(self.cwd)):
                     self.cwd = target
                 else:
-                    self.output.append("Directory not found.")
+                    self.out.append("Directory not found.")
         elif cmd == "mkdir" and args:
             self.vfs.create_node(f"{self.cwd.rstrip('/')}/{args[0]}", True, self.username)
-            self.output.append(f"Directory '{args[0]}' created.")
+            self.out.append(f"Created folder {args[0]}")
         elif cmd == "touch" and args:
             self.vfs.create_node(f"{self.cwd.rstrip('/')}/{args[0]}", False, self.username, "")
-            self.output.append(f"File '{args[0]}' created.")
+            self.out.append(f"Created file {args[0]}")
         elif cmd == "system-info":
-            self.output.append(f"BizBaa OS v2.0 | Host CPU Cores: {psutil.cpu_count()} | CPU: {psutil.cpu_percent()}%")
+            self.out.append(f"BizBaa OS v2.0 | Cores: {psutil.cpu_count()} | CPU: {psutil.cpu_percent()}%")
         elif cmd == "memory-info":
-            mem = psutil.virtual_memory()
-            self.output.append(f"RAM Used: {mem.used // (1024**2)} MB / {mem.total // (1024**2)} MB ({mem.percent}%)")
+            m = psutil.virtual_memory()
+            self.out.append(f"RAM: {m.used // (1024**2)}MB / {m.total // (1024**2)}MB ({m.percent}%)")
         elif cmd == "disk-info":
-            disk = psutil.disk_usage("/")
-            self.output.append(f"Disk Used: {disk.used // (1024**3)} GB / {disk.total // (1024**3)} GB ({disk.percent}%)")
+            d = psutil.disk_usage("/")
+            self.out.append(f"Disk: {d.used // (1024**3)}GB / {d.total // (1024**3)}GB ({d.percent}%)")
         else:
-            self.output.append(f"Blocked or unknown command: '{cmd}'. Arbitrary host execution is restricted.")
+            self.out.append("Blocked or unknown command.")
 
 
 class BizBaaTaskManager(QWidget):
-    """Displays real host processes separately from simulated BizBaa OS processes."""
     def __init__(self):
         super().__init__()
-        layout = QVBoxLayout(self)
-        self.stats_lbl = QLabel()
-        self.stats_lbl.setStyleSheet("font-weight: bold; font-size: 14px;")
-        layout.addWidget(self.stats_lbl)
+        lay = QVBoxLayout(self)
+        self.header = QLabel()
+        lay.addWidget(self.header)
 
         tabs = QTabWidget()
-        self.host_table = QTableWidget(0, 4)
-        self.host_table.setHorizontalHeaderLabels(["PID", "Host Process", "CPU %", "Memory %"])
-        tabs.addTab(self.host_table, "Host System Processes (psutil)")
+        self.host_tbl = QTableWidget(0, 3)
+        self.host_tbl.setHorizontalHeaderLabels(["PID", "Host Process", "RAM %"])
+        tabs.addTab(self.host_tbl, "Host Processes")
 
-        self.sim_table = QTableWidget(4, 4)
-        self.sim_table.setHorizontalHeaderLabels(["Sim PID", "BizBaa Service", "State", "Priority"])
-        sim_procs = [
-            ("101", "bizbaa-shell", "Running", "High"),
-            ("102", "dynamic-bar-daemon", "Running", "Normal"),
-            ("103", "vfs-indexer", "Waiting", "Low"),
-            ("104", "focus-profile-svc", "Ready", "Normal"),
-        ]
-        for r, row in enumerate(sim_procs):
+        self.sim_tbl = QTableWidget(3, 3)
+        self.sim_tbl.setHorizontalHeaderLabels(["Sim PID", "BizBaa Daemon", "State"])
+        for r, row in enumerate([("101", "bizbaa-shell", "Running"), ("102", "vfs-service", "Ready"), ("103", "focus-guard", "Waiting")]):
             for c, val in enumerate(row):
-                self.sim_table.setItem(r, c, QTableWidgetItem(val))
-        tabs.addTab(self.sim_table, "Simulated BizBaa Processes")
+                self.sim_tbl.setItem(r, c, QTableWidgetItem(val))
+        tabs.addTab(self.sim_tbl, "Simulated OS Processes")
 
-        layout.addWidget(tabs)
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.update_stats)
-        self.timer.start(2000)
-        self.update_stats()
+        lay.addWidget(tabs)
+        t = QTimer(self)
+        t.timeout.connect(self.refresh)
+        t.start(2000)
+        self.refresh()
 
-    def update_stats(self):
-        cpu = psutil.cpu_percent()
-        ram = psutil.virtual_memory().percent
-        self.stats_lbl.setText(f"Host Telemetry — CPU: {cpu}%  |  RAM: {ram}%")
-
+    def refresh(self):
+        self.header.setText(f"Host CPU: {psutil.cpu_percent()}%   |   Host RAM: {psutil.virtual_memory().percent}%")
         procs = []
-        for p in psutil.process_iter(["pid", "name", "cpu_percent", "memory_percent"]):
+        for p in psutil.process_iter(["pid", "name", "memory_percent"]):
             try:
                 procs.append(p.info)
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
+            except Exception:
                 pass
         procs.sort(key=lambda x: x.get("memory_percent") or 0, reverse=True)
-        top = procs[:12]
-        self.host_table.setRowCount(len(top))
+        top = procs[:10]
+        self.host_tbl.setRowCount(len(top))
         for r, p in enumerate(top):
-            self.host_table.setItem(r, 0, QTableWidgetItem(str(p["pid"])))
-            self.host_table.setItem(r, 1, QTableWidgetItem(str(p["name"])))
-            self.host_table.setItem(r, 2, QTableWidgetItem(f"{p.get('cpu_percent', 0):.1f}"))
-            self.host_table.setItem(r, 3, QTableWidgetItem(f"{p.get('memory_percent', 0):.2f}"))
+            self.host_tbl.setItem(r, 0, QTableWidgetItem(str(p["pid"])))
+            self.host_tbl.setItem(r, 1, QTableWidgetItem(str(p["name"])))
+            self.host_tbl.setItem(r, 2, QTableWidgetItem(f"{p.get('memory_percent', 0):.2f}%"))
 
 
 class BizBaaOSLab(QWidget):
-    """Interactive OS Algorithm Simulator (CPU, Memory, Banker's Deadlock, Disk)."""
     def __init__(self):
         super().__init__()
-        layout = QVBoxLayout(self)
+        lay = QVBoxLayout(self)
         tabs = QTabWidget()
 
-        # Tab 1: CPU Scheduling
-        cpu_tab = QWidget()
-        cl = QVBoxLayout(cpu_tab)
-        self.algo_box = QComboBox()
-        self.algo_box.addItems(["FCFS", "SJF", "RR"])
-        run_cpu = QPushButton("Simulate Sample Workload (P1..P4)")
+        # 1. CPU Scheduling
+        t_cpu = QWidget()
+        l1 = QVBoxLayout(t_cpu)
+        self.cpu_algo = QComboBox()
+        self.cpu_algo.addItems(["FCFS", "SJF", "SRTF", "Priority", "RR"])
+        b1 = QPushButton("Run CPU Scheduler")
         self.cpu_out = QTextEdit()
-        self.cpu_out.setReadOnly(True)
-        run_cpu.clicked.connect(self.run_cpu_sim)
-        cl.addWidget(QLabel("Select CPU Scheduling Algorithm:"))
-        cl.addWidget(self.algo_box)
-        cl.addWidget(run_cpu)
-        cl.addWidget(self.cpu_out)
-        tabs.addTab(cpu_tab, "CPU Scheduling")
+        b1.clicked.connect(self.run_cpu)
+        l1.addWidget(self.cpu_algo)
+        l1.addWidget(b1)
+        l1.addWidget(self.cpu_out)
+        tabs.addTab(t_cpu, "CPU Scheduling")
 
-        # Tab 2: Memory & Deadlock
-        mem_tab = QWidget()
-        ml = QVBoxLayout(mem_tab)
-        run_mem = QPushButton("Run Best-Fit Memory & Banker's Deadlock Check")
+        # 2. Memory & Paging
+        t_mem = QWidget()
+        l2 = QVBoxLayout(t_mem)
+        self.mem_algo = QComboBox()
+        self.mem_algo.addItems(["First Fit", "Best Fit", "Worst Fit"])
+        b2 = QPushButton("Run Memory & Page Replacement (FIFO/LRU/Optimal)")
         self.mem_out = QTextEdit()
-        self.mem_out.setReadOnly(True)
-        run_mem.clicked.connect(self.run_mem_deadlock)
-        ml.addWidget(run_mem)
-        ml.addWidget(self.mem_out)
-        tabs.addTab(mem_tab, "Memory & Deadlock")
+        b2.clicked.connect(self.run_mem)
+        l2.addWidget(self.mem_algo)
+        l2.addWidget(b2)
+        l2.addWidget(self.mem_out)
+        tabs.addTab(t_mem, "Memory & Paging")
 
-        layout.addWidget(tabs)
+        # 3. Deadlock & Disk
+        t_dd = QWidget()
+        l3 = QVBoxLayout(t_dd)
+        self.disk_algo = QComboBox()
+        self.disk_algo.addItems(["FCFS", "SSTF", "SCAN", "C-SCAN"])
+        b3 = QPushButton("Run Banker's Deadlock & Disk Scheduler")
+        self.dd_out = QTextEdit()
+        b3.clicked.connect(self.run_dd)
+        l3.addWidget(self.disk_algo)
+        l3.addWidget(b3)
+        l3.addWidget(self.dd_out)
+        tabs.addTab(t_dd, "Deadlock & Disk")
 
-    def run_cpu_sim(self):
-        sample = [
-            SimProcess(1, "P1", 0, 6),
-            SimProcess(2, "P2", 1, 3),
-            SimProcess(3, "P3", 2, 8),
-            SimProcess(4, "P4", 3, 2),
-        ]
-        res = OSSimulationEngine.schedule_cpu(sample, self.algo_box.currentText(), quantum=2)
-        gantt_str = " -> ".join(f"[{name}: {s}-{e}]" for name, s, e in res["gantt"])
-        self.cpu_out.setPlainText(
-            f"Algorithm: {self.algo_box.currentText()}\n"
-            f"Gantt Chart:\n{gantt_str}\n\n"
-            f"Average Waiting Time: {res['avg_wt']} ms\n"
-            f"Average Turnaround Time: {res['avg_tat']} ms"
+        lay.addWidget(tabs)
+
+    def run_cpu(self):
+        procs = [SimProcess(1, "P1", 0, 6, 2), SimProcess(2, "P2", 1, 3, 1), SimProcess(3, "P3", 2, 8, 3)]
+        res = OSSimulationEngine.schedule_cpu(procs, self.cpu_algo.currentText(), quantum=2)
+        gantt = " -> ".join(f"{n}({s}-{e})" for n, s, e in res["gantt"])
+        self.cpu_out.setPlainText(f"Gantt: {gantt}\nAvg Waiting Time: {res['avg_wt']}\nAvg Turnaround: {res['avg_tat']}")
+
+    def run_mem(self):
+        alloc = OSSimulationEngine.allocate_memory([100, 500, 200, 300, 600], [212, 417, 112], self.mem_algo.currentText())
+        fifo = OSSimulationEngine.page_replacement([7, 0, 1, 2, 0, 3, 0, 4], 3, "FIFO")
+        lru = OSSimulationEngine.page_replacement([7, 0, 1, 2, 0, 3, 0, 4], 3, "LRU")
+        opt = OSSimulationEngine.page_replacement([7, 0, 1, 2, 0, 3, 0, 4], 3, "Optimal")
+        self.mem_out.setPlainText(
+            f"Allocation ({self.mem_algo.currentText()}): {alloc}\n\n"
+            f"Page Faults (3 frames) -> FIFO: {fifo['faults']}, LRU: {lru['faults']}, Optimal: {opt['faults']}"
         )
 
-    def run_mem_deadlock(self):
-        alloc = OSSimulationEngine.allocate_memory([100, 500, 200, 300, 600], [212, 417, 112, 426], "Best Fit")
+    def run_dd(self):
         safe, seq = OSSimulationEngine.bankers_safety(
-            available=[3, 3, 2],
-            max_need=[[7, 5, 3], [3, 2, 2], [9, 0, 2], [2, 2, 2], [4, 3, 3]],
-            allocated=[[0, 1, 0], [2, 0, 0], [3, 0, 2], [2, 1, 1], [0, 0, 2]],
+            [3, 3, 2], [[7, 5, 3], [3, 2, 2], [9, 0, 2], [2, 2, 2], [4, 3, 3]],
+            [[0, 1, 0], [2, 0, 0], [3, 0, 2], [2, 1, 1], [0, 0, 2]]
         )
-        lines = ["=== Best-Fit Memory Allocation ==="]
-        for a in alloc:
-            lines.append(f"{a['process']} ({a['size']}KB) -> Block {a['block']} (Remaining: {a['rem']}KB)")
-        lines.append("\n=== Banker's Deadlock Detection ===")
-        lines.append(f"System Safe State: {safe} | Safe Sequence: {['P'+str(i) for i in seq]}")
-        self.mem_out.setPlainText("\n".join(lines))
+        disk = OSSimulationEngine.disk_schedule([98, 183, 37, 122, 14, 124, 65, 67], 53, self.disk_algo.currentText())
+        self.dd_out.setPlainText(
+            f"Banker's Safe State: {safe} | Sequence: {seq}\n\n"
+            f"Disk ({self.disk_algo.currentText()}) Head Movement: {disk['total_movement']} cylinders\nPath: {disk['sequence']}"
+        )
+
+
+class BizBaaUtilities(QWidget):
+    """Combines Text Editor, Calculator, BizBaa Hub Marketplace, and Security Audit Logs."""
+    def __init__(self, db: DatabaseManager):
+        super().__init__()
+        self.db = db
+        lay = QVBoxLayout(self)
+        tabs = QTabWidget()
+
+        # Text Editor
+        self.editor = QTextEdit()
+        self.editor.setPlaceholderText("Write notes or code here...")
+        tabs.addTab(self.editor, "Text Editor")
+
+        # Calculator
+        calc = QWidget()
+        cl = QVBoxLayout(calc)
+        self.calc_in = QLineEdit()
+        self.calc_in.setPlaceholderText("Type math expression e.g. (12 * 5) + sqrt(16)")
+        self.calc_out = QLabel("Result: ")
+        b_calc = QPushButton("Calculate")
+        b_calc.clicked.connect(self.do_calc)
+        cl.addWidget(self.calc_in)
+        cl.addWidget(b_calc)
+        cl.addWidget(self.calc_out)
+        cl.addStretch()
+        tabs.addTab(calc, "Calculator")
+
+        # BizBaa Hub (Simulated App Marketplace)
+        hub = QWidget()
+        hl = QVBoxLayout(hub)
+        self.hub_list = QListWidget()
+        self.hub_list.addItems(["BizBaa Studio (Not Installed)", "BizBaa Cloud Sync (Installed)", "BizBaa Media Player (Installed)"])
+        b_inst = QPushButton("Install / Toggle Selected App")
+        b_inst.clicked.connect(self.toggle_hub_app)
+        hl.addWidget(self.hub_list)
+        hl.addWidget(b_inst)
+        tabs.addTab(hub, "BizBaa Hub")
+
+        # Security Dashboard
+        sec = QWidget()
+        sl = QVBoxLayout(sec)
+        self.sec_log = QTextEdit()
+        self.sec_log.setReadOnly(True)
+        b_ref = QPushButton("Refresh Security Logs")
+        b_ref.clicked.connect(self.load_logs)
+        sl.addWidget(b_ref)
+        sl.addWidget(self.sec_log)
+        tabs.addTab(sec, "Security Logs")
+
+        lay.addWidget(tabs)
+        self.load_logs()
+
+    def do_calc(self):
+        try:
+            expr = self.calc_in.text().replace("sqrt", "math.sqrt")
+            res = eval(expr, {"__builtins__": None, "math": math})
+            self.calc_out.setText(f"Result: {res}")
+        except Exception:
+            self.calc_out.setText("Result: Invalid Expression")
+
+    def toggle_hub_app(self):
+        item = self.hub_list.currentItem()
+        if item:
+            txt = item.text()
+            item.setText(txt.replace("(Not Installed)", "(Installed)") if "(Not Installed)" in txt else txt.replace("(Installed)", "(Not Installed)"))
+            event_bus.dynamic_activity.emit("Hub", f"Updated {item.text()}")
+
+    def load_logs(self):
+        rows = self.db.fetch_all("SELECT timestamp, username, event_type, description FROM event_logs ORDER BY id DESC LIMIT 15")
+        self.sec_log.setPlainText("\n".join(f"[{r['timestamp']}] {r['username']} - {r['event_type']}: {r['description']}" for r in rows))
